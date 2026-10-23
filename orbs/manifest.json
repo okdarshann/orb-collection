@@ -1,0 +1,11 @@
+[
+  { "name": "Plasma Core",  "file": "plasma-core.html",  "description": "A glowing shader orb that slowly morphs, with a bright rim in dark mode and a soft violet edge in light." },
+  { "name": "Earth Orb",    "file": "earth-orb.html",    "description": "A tilted globe with real surface, cloud and city-light textures. Move the cursor over it to spin it." },
+  { "name": "Jupiter Orb",  "file": "jupiter-orb.html",  "description": "A banded gas giant that drifts on its own and spins as you move the cursor across it." },
+  { "name": "Mars Orb",     "file": "mars-orb.html",     "description": "A rust-red Mars with its real axial tilt. Move the cursor over it to spin it." },
+  { "name": "Saturn Orb",   "file": "saturn-orb.html",   "description": "A pale gold Saturn with detailed rings. Move the cursor over it to spin it." },
+  { "name": "Poké Ball",    "file": "pokeball-orb.html", "description": "A glossy Poké Ball with studio lighting and a 3D button. Move the cursor over it to spin it." },
+  { "name": "Red Fan",     "file": "red-fan.html",     "description": "A red fan whose blades pulse and spin when you hover it." },
+  { "name": "AI Orb 1",    "file": "ai-orb1.html",    "description": "A glowing orange AI orb with a rounded hex body that follows your cursor and blinks." },
+  { "name": "AI Orb 2",    "file": "ai-orb2.html",    "description": "A dark blue AI orb sphere with glowing blue and green eyes." }
+]

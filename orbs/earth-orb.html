@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Earth Orb</title>
+  <style>
+    :root { --bg: #ffffff; --fg: rgba(23, 32, 54, 0.72); }
+    html[data-theme="dark"] { --bg: #0a0e1c; --fg: rgba(226, 232, 255, 0.72); }
+    * { box-sizing: border-box; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background: transparent;
+    }
+    body { position: relative; }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      outline: none;
+      touch-action: none;
+    }
+    #loading {
+      position: fixed;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      color: var(--fg);
+      background: transparent;
+      font: 12px/1.4 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      pointer-events: none;
+      transition: opacity 500ms ease;
+      z-index: 2;
+    }
+    #loading.hidden { opacity: 0; }
+  </style>
+</head>
+<body>
+  <div id="loading">Loading Earth textures…</div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script>
+    (() => {
+      'use strict';
+
+      if (!window.THREE) {
+        document.getElementById('loading').textContent = 'Three.js could not load. Check your internet connection.';
+        return;
+      }
+
+      // Real Earth surface, cloud and city-light maps.
+      // Texture files are served from the Three.js example texture collection.
+      const TEXTURE_ROOT = 'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r128/examples/textures/planets/';
+      const textureLoader = new THREE.TextureLoader();
+      textureLoader.setCrossOrigin('anonymous');
+
+      const scene = new THREE.Scene();
+
+      // A quiet star field gives the globe depth against the dark theme.
+      const starPositions = [];
+      const starColors = [];
+      const starPalette = [new THREE.Color(0xffffff), new THREE.Color(0xb9d7ff), new THREE.Color(0xffdfc2)];
+      for (let i = 0; i < 850; i += 1) {
+        const z = Math.random() * 2 - 1;
+        const angle = Math.random() * Math.PI * 2;
+        const radius = 28;
+        const ring = Math.sqrt(1 - z * z);
+        starPositions.push(radius * ring * Math.cos(angle), radius * ring * Math.sin(angle), radius * z);
+        const color = starPalette[Math.floor(Math.random() * starPalette.length)].clone();
+        const brightness = 0.45 + Math.random() * 0.55;
+        starColors.push(color.r * brightness, color.g * brightness, color.b * brightness);
+      }
+      const starGeometry = new THREE.BufferGeometry();
+      starGeometry.setAttribute('position', new THREE.Float32BufferAttribute(starPositions, 3));
+      starGeometry.setAttribute('color', new THREE.Float32BufferAttribute(starColors, 3));
+      const starField = new THREE.Points(starGeometry, new THREE.PointsMaterial({
+        size: 0.055,
+        sizeAttenuation: true,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.82,
+        depthWrite: false
+      }));
+      starField.frustumCulled = false;
+      scene.add(starField);
+
+      const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 100);
+      camera.position.set(0, 0, 4.5);
+
+      const renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: true,
+        powerPreference: 'high-performance'
+      });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.5));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setClearColor(0x000000, 0);
+      renderer.outputEncoding = THREE.sRGBEncoding;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.08;
+      renderer.physicallyCorrectLights = true;
+      document.body.appendChild(renderer.domElement);
+
+      // Hide the loading label once all texture requests have completed (successfully or not).
+      const loading = document.getElementById('loading');
+      const textureCount = 3;
+      let finishedTextures = 0;
+      function finishTextureRequest() {
+        finishedTextures += 1;
+        if (finishedTextures >= textureCount) loading.classList.add('hidden');
+      }
+
+      const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
+      function loadTexture(file, isColorTexture = false) {
+        const texture = textureLoader.load(
+          TEXTURE_ROOT + file,
+          finishTextureRequest,
+          undefined,
+          (error) => {
+            console.warn('Could not load Earth texture:', file, error);
+            finishTextureRequest();
+          }
+        );
+        texture.anisotropy = Math.min(maxAnisotropy, 8);
+        if (isColorTexture) texture.encoding = THREE.sRGBEncoding;
+        return texture;
+      }
+
+      const earthMap = loadTexture('earth_atmos_4096.jpg', true);
+      const cloudMap = loadTexture('earth_clouds_1024.png', true);
+      const cityLightMap = loadTexture('earth_lights_2048.png', true);
+
+      // Soft low-level fill keeps the night side dimensional without washing it out.
+      const ambient = new THREE.AmbientLight(0x24304b, 0.30);
+      scene.add(ambient);
+
+      // One consistent sun direction drives both surface illumination and the city-light mask.
+      const sunDirection = new THREE.Vector3(-4.5, 1.9, 5.5).normalize();
+      const sunlight = new THREE.DirectionalLight(0xfff5e6, 2.0);
+      sunlight.position.copy(sunDirection.clone().multiplyScalar(10));
+      scene.add(sunlight);
+
+      // Tilt the Earth's axis by its real approximate axial tilt (23.44 degrees).
+      const earthTilt = new THREE.Group();
+      earthTilt.rotation.z = THREE.MathUtils.degToRad(-23.44);
+      scene.add(earthTilt);
+
+      const sphereGeometry = new THREE.SphereGeometry(1.2, 192, 128);
+
+      // Use the texture directly so the globe stays clear and evenly visible,
+      // without a strong day/night shadow creating a dark patch.
+      const earthMaterial = new THREE.MeshBasicMaterial({
+        map: earthMap,
+        color: 0xffffff
+      });
+      const earth = new THREE.Mesh(sphereGeometry, earthMaterial);
+      // Start with Japan / East Asia facing the viewer instead of open Pacific ocean.
+      const initialRotationY = 0.84;
+      earth.rotation.y = initialRotationY;
+      earthTilt.add(earth);
+
+      // City lights are visible only where the surface faces away from the sun.
+      const cityLightsMaterial = new THREE.ShaderMaterial({
+        uniforms: {
+          uLightsMap: { value: cityLightMap },
+          uSunDirection: { value: sunDirection.clone() }
+        },
+        vertexShader: `
+          varying vec2 vUv;
+          varying vec3 vWorldNormal;
+          void main() {
+            vUv = uv;
+            vWorldNormal = normalize(mat3(modelMatrix) * normal);
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform sampler2D uLightsMap;
+          uniform vec3 uSunDirection;
+          varying vec2 vUv;
+          varying vec3 vWorldNormal;
+          void main() {
+            float sunFacing = dot(normalize(vWorldNormal), normalize(uSunDirection));
+            float nightSide = 1.0 - smoothstep(-0.10, 0.16, sunFacing);
+            vec3 mapColor = texture2D(uLightsMap, vUv).rgb;
+            float luminance = dot(mapColor, vec3(0.2126, 0.7152, 0.0722));
+            float cityMask = smoothstep(0.12, 0.48, luminance);
+            float lightAlpha = cityMask * nightSide * 0.18;
+            gl_FragColor = vec4(vec3(1.0, 0.66, 0.34), lightAlpha);
+          }
+        `,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        depthTest: true,
+        toneMapped: false
+      });
+      const cityLights = new THREE.Mesh(new THREE.SphereGeometry(1.203, 192, 128), cityLightsMaterial);
+      cityLights.rotation.y = earth.rotation.y;
+      cityLights.renderOrder = 2;
+      earthTilt.add(cityLights);
+
+      // A thin, separate cloud shell adds depth and moves slightly faster than the surface.
+      const cloudMaterial = new THREE.MeshBasicMaterial({
+        map: cloudMap,
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.20,
+        blending: THREE.NormalBlending,
+        depthWrite: false,
+        toneMapped: false
+      });
+      const clouds = new THREE.Mesh(new THREE.SphereGeometry(1.216, 192, 128), cloudMaterial);
+      clouds.rotation.y = earth.rotation.y + 0.02;
+      clouds.renderOrder = 3;
+      earthTilt.add(clouds);
+
+      // Theme: ?theme=dark|light in the URL, a message from the host page, or the visitor's system setting
+      function setTheme(t) {
+        const dark = t === 'dark';
+        document.documentElement.dataset.theme = t;
+        renderer.setClearColor(0x000000, 0);
+        ambient.intensity = dark ? 0.68 : 0.30;
+        starField.visible = false;  // no backdrop: the orb sits on your own page
+        cloudMaterial.opacity = dark ? 0.25 : 0.20;
+      }
+      setTheme(new URLSearchParams(location.search).get('theme') ||
+               (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'));
+      addEventListener('message', (e) => { if (e.data && e.data.orbTheme) setTheme(e.data.orbTheme); });
+
+      function resize() {
+        const width = window.innerWidth;
+        const height = window.innerHeight;
+        camera.aspect = width / height;
+        camera.updateProjectionMatrix();
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.5));
+        renderer.setSize(width, height);
+      }
+      window.addEventListener('resize', resize, { passive: true });
+
+      // Respond to cursor movement only when the visible Earth surface is under it.
+      const raycaster = new THREE.Raycaster();
+      const pointer = new THREE.Vector2();
+      let lastX = null, lastY = null;
+      let userYaw = 0, spinBoost = 0;          // sideways turn, plus a little glide after the cursor stops
+      let pitch = 0, targetPitch = 0;          // up/down tilt, eases back to level when the cursor leaves
+      renderer.domElement.addEventListener('pointermove', (e) => {
+        const bounds = renderer.domElement.getBoundingClientRect();
+        pointer.x = ((e.clientX - bounds.left) / bounds.width) * 2 - 1;
+        pointer.y = -((e.clientY - bounds.top) / bounds.height) * 2 + 1;
+        raycaster.setFromCamera(pointer, camera);
+
+        if (raycaster.intersectObject(earth, false).length === 0) {
+          lastX = lastY = null;
+          targetPitch = 0;
+          return;
+        }
+
+        if (lastX !== null) {
+          const turn = (e.clientX - lastX) * 0.0052;
+          userYaw += turn;
+          spinBoost = turn;
+          targetPitch = THREE.MathUtils.clamp(targetPitch + (e.clientY - lastY) * 0.0034, -0.62, 0.62);
+        }
+        lastX = e.clientX;
+        lastY = e.clientY;
+      });
+      renderer.domElement.addEventListener('pointerleave', () => {
+        lastX = lastY = null;
+        targetPitch = 0;
+      });
+
+      // Rotate slowly by default, while cursor movement adds a little extra spin.
+      const autoRotationSpeed = 0.0012;
+      renderer.setAnimationLoop(() => {
+        userYaw += autoRotationSpeed + spinBoost;
+        spinBoost *= 0.92;
+        pitch += (targetPitch - pitch) * 0.08;
+        earthTilt.rotation.x = pitch;
+        earth.rotation.y = initialRotationY + userYaw;
+        cityLights.rotation.y = earth.rotation.y;
+        clouds.rotation.y = initialRotationY + 0.02 + userYaw;
+        renderer.render(scene, camera);
+      });
+    })();
+  </script>
+</body>
+</html>

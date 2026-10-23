@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mars Orb</title>
+  <style>
+    :root { --bg: #ffffff; --fg: rgba(23, 32, 54, 0.72); }
+    html[data-theme="dark"] { --bg: #07060f; --fg: rgba(226, 232, 255, 0.72); }
+    * { box-sizing: border-box; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background: transparent;
+    }
+    body { position: relative; }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      outline: none;
+      touch-action: none;
+    }
+    #loading {
+      position: fixed;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      color: var(--fg);
+      background: transparent;
+      font: 12px/1.4 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      pointer-events: none;
+      transition: opacity 500ms ease;
+      z-index: 2;
+    }
+    #loading.hidden { opacity: 0; }
+  </style>
+</head>
+<body>
+  <div id="loading">Loading Mars…</div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script>
+    (() => {
+      'use strict';
+
+      if (!window.THREE) {
+        document.getElementById('loading').textContent = 'Three.js could not load. Check your internet connection.';
+        return;
+      }
+
+      const loading = document.getElementById('loading');
+      function hideLoading() {
+        loading.classList.add('hidden');
+      }
+
+      const scene = new THREE.Scene();
+
+      const starPositions = [];
+      const starColors = [];
+      const starPalette = [new THREE.Color(0xffffff), new THREE.Color(0xb9d7ff), new THREE.Color(0xffdfc2)];
+      for (let i = 0; i < 900; i += 1) {
+        const z = Math.random() * 2 - 1;
+        const angle = Math.random() * Math.PI * 2;
+        const radius = 28;
+        const ring = Math.sqrt(1 - z * z);
+        starPositions.push(radius * ring * Math.cos(angle), radius * ring * Math.sin(angle), radius * z);
+        const color = starPalette[Math.floor(Math.random() * starPalette.length)].clone();
+        const brightness = 0.45 + Math.random() * 0.55;
+        starColors.push(color.r * brightness, color.g * brightness, color.b * brightness);
+      }
+      const starGeometry = new THREE.BufferGeometry();
+      starGeometry.setAttribute('position', new THREE.Float32BufferAttribute(starPositions, 3));
+      starGeometry.setAttribute('color', new THREE.Float32BufferAttribute(starColors, 3));
+      const starField = new THREE.Points(starGeometry, new THREE.PointsMaterial({
+        size: 0.055,
+        sizeAttenuation: true,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.82,
+        depthWrite: false
+      }));
+      starField.frustumCulled = false;
+      scene.add(starField);
+
+      const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 100);
+      camera.position.set(0, 0, 4.5);
+
+      const renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: true,
+        powerPreference: 'high-performance'
+      });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.5));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setClearColor(0x000000, 0);
+      renderer.outputEncoding = THREE.sRGBEncoding;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.05;
+      document.body.appendChild(renderer.domElement);
+
+      const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
+
+      function makeTexture(canvas) {
+        const texture = new THREE.CanvasTexture(canvas);
+        texture.encoding = THREE.sRGBEncoding;
+        texture.anisotropy = Math.min(maxAnisotropy, 8);
+        texture.wrapS = THREE.RepeatWrapping;
+        texture.wrapT = THREE.ClampToEdgeWrapping;
+        texture.minFilter = THREE.LinearMipmapLinearFilter;
+        texture.magFilter = THREE.LinearFilter;
+        texture.needsUpdate = true;
+        return texture;
+      }
+
+      function fillWaveBand(ctx, width, y0, y1, color, amp, freq, phase) {
+        ctx.beginPath();
+        ctx.moveTo(0, y0);
+        for (let x = 0; x <= width; x += 4) {
+          const t = x / width;
+          const wave = Math.sin(t * Math.PI * 2 * freq + phase) * amp
+            + Math.sin(t * Math.PI * 2 * freq * 2.15 + phase * 1.6) * amp * 0.38
+            + Math.sin(t * Math.PI * 2 * freq * 5.4 + phase * 0.7) * amp * 0.12;
+          ctx.lineTo(x, y0 + wave);
+        }
+        for (let x = width; x >= 0; x -= 4) {
+          const t = x / width;
+          const wave = Math.sin(t * Math.PI * 2 * freq + phase + 0.35) * amp * 0.75
+            + Math.sin(t * Math.PI * 2 * freq * 1.7 + phase * 0.8) * amp * 0.28;
+          ctx.lineTo(x, y1 + wave);
+        }
+        ctx.closePath();
+        ctx.fillStyle = color;
+        ctx.fill();
+      }
+
+      function paintOval(ctx, x, y, rx, ry, rot, inner, outer) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(rot);
+        const glow = ctx.createRadialGradient(0, 0, 1, 0, 0, rx);
+        glow.addColorStop(0, inner);
+        glow.addColorStop(0.55, outer);
+        glow.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function paintSolidOval(ctx, x, y, rx, ry, rot, color) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(rot);
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function paintCrater(ctx, x, y, r, dark) {
+        paintOval(ctx, x, y, r * 1.15, r * 0.92, 0, dark, 'rgba(80, 32, 16, 0)');
+        paintSolidOval(ctx, x, y, r * 0.72, r * 0.58, 0, 'rgba(92, 40, 22, 0.28)');
+        paintOval(ctx, x - r * 0.18, y - r * 0.16, r * 0.34, r * 0.26, -0.3, 'rgba(232, 176, 128, 0.35)', 'rgba(232, 176, 128, 0)');
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.strokeStyle = 'rgba(62, 24, 12, 0.28)';
+        ctx.lineWidth = Math.max(1.2, r * 0.06);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, r * 0.86, r * 0.7, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Fast canvas Mars: rusty highlands, dark lowlands, polar ice, craters.
+      function createMarsMap() {
+        const width = 2048;
+        const height = 1024;
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+
+        const ground = ctx.createLinearGradient(0, 0, 0, height);
+        ground.addColorStop(0.00, '#cbb6a4');
+        ground.addColorStop(0.07, '#c07a52');
+        ground.addColorStop(0.18, '#b85a34');
+        ground.addColorStop(0.32, '#c4683c');
+        ground.addColorStop(0.48, '#c27042');
+        ground.addColorStop(0.58, '#b05630');
+        ground.addColorStop(0.72, '#a84c2a');
+        ground.addColorStop(0.86, '#b86840');
+        ground.addColorStop(0.94, '#c99268');
+        ground.addColorStop(1.00, '#d8c8b6');
+        ctx.fillStyle = ground;
+        ctx.fillRect(0, 0, width, height);
+
+        // Northern plains (smoother, slightly paler)
+        fillWaveBand(ctx, width, height * 0.12, height * 0.38, 'rgba(196, 120, 78, 0.55)', 18, 1.6, 0.4);
+        fillWaveBand(ctx, width, height * 0.16, height * 0.30, 'rgba(210, 140, 96, 0.35)', 14, 2.2, 1.7);
+
+        // Southern highlands (darker, rustier)
+        fillWaveBand(ctx, width, height * 0.52, height * 0.92, 'rgba(132, 52, 28, 0.42)', 22, 1.4, 0.9);
+        fillWaveBand(ctx, width, height * 0.62, height * 0.86, 'rgba(150, 64, 34, 0.32)', 16, 2.0, 2.1);
+
+        // Major albedo regions
+        paintOval(ctx, width * 0.70, height * 0.44, 150, 110, 0.35, 'rgba(72, 30, 16, 0.82)', 'rgba(90, 40, 20, 0)'); // Syrtis Major
+        paintOval(ctx, width * 0.68, height * 0.48, 70, 90, 0.2, 'rgba(58, 24, 12, 0.55)', 'rgba(58, 24, 12, 0)');
+        paintOval(ctx, width * 0.52, height * 0.28, 220, 90, -0.08, 'rgba(86, 38, 20, 0.45)', 'rgba(86, 38, 20, 0)'); // Acidalia
+        paintOval(ctx, width * 0.18, height * 0.32, 180, 80, 0.1, 'rgba(120, 56, 32, 0.38)', 'rgba(120, 56, 32, 0)');
+        paintOval(ctx, width * 0.88, height * 0.36, 160, 100, -0.2, 'rgba(78, 34, 18, 0.42)', 'rgba(78, 34, 18, 0)'); // Utopia / Mare Cimmerium
+        paintOval(ctx, width * 0.78, height * 0.62, 130, 70, 0.15, 'rgba(96, 42, 22, 0.4)', 'rgba(96, 42, 22, 0)');
+        paintOval(ctx, width * 0.12, height * 0.58, 150, 85, -0.12, 'rgba(110, 50, 28, 0.36)', 'rgba(110, 50, 28, 0)');
+
+        // Hellas Planitia — bright southern basin
+        paintOval(ctx, width * 0.72, height * 0.72, 120, 78, 0.08, 'rgba(220, 168, 118, 0.78)', 'rgba(200, 140, 90, 0)');
+        paintOval(ctx, width * 0.72, height * 0.72, 70, 46, 0.08, 'rgba(232, 190, 140, 0.45)', 'rgba(232, 190, 140, 0)');
+
+        // Argyre basin
+        paintOval(ctx, width * 0.38, height * 0.76, 70, 48, -0.1, 'rgba(210, 150, 104, 0.5)', 'rgba(210, 150, 104, 0)');
+
+        // Tharsis bulge / Olympus Mons and shield volcanoes
+        paintOval(ctx, width * 0.26, height * 0.42, 90, 78, 0, 'rgba(176, 92, 56, 0.5)', 'rgba(176, 92, 56, 0)');
+        paintSolidOval(ctx, width * 0.24, height * 0.40, 22, 18, 0, 'rgba(98, 44, 24, 0.45)');
+        paintOval(ctx, width * 0.24, height * 0.40, 38, 32, 0, 'rgba(150, 72, 42, 0.55)', 'rgba(150, 72, 42, 0)');
+        paintSolidOval(ctx, width * 0.30, height * 0.46, 14, 12, 0, 'rgba(98, 44, 24, 0.4)');
+        paintSolidOval(ctx, width * 0.33, height * 0.49, 12, 10, 0, 'rgba(98, 44, 24, 0.38)');
+        paintSolidOval(ctx, width * 0.28, height * 0.51, 11, 9, 0, 'rgba(98, 44, 24, 0.36)');
+
+        // Valles Marineris — long equatorial canyon
+        ctx.save();
+        ctx.strokeStyle = 'rgba(64, 24, 12, 0.72)';
+        ctx.lineWidth = 11;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(width * 0.30, height * 0.545);
+        ctx.bezierCurveTo(width * 0.38, height * 0.57, width * 0.46, height * 0.53, width * 0.54, height * 0.555);
+        ctx.bezierCurveTo(width * 0.60, height * 0.575, width * 0.64, height * 0.54, width * 0.70, height * 0.56);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(40, 14, 8, 0.5)';
+        ctx.lineWidth = 4.5;
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(196, 118, 72, 0.28)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(width * 0.30, height * 0.538);
+        ctx.bezierCurveTo(width * 0.38, height * 0.562, width * 0.46, height * 0.522, width * 0.54, height * 0.548);
+        ctx.stroke();
+        ctx.restore();
+
+        // Dust streaks
+        ctx.globalAlpha = 0.22;
+        fillWaveBand(ctx, width, height * 0.40, height * 0.46, '#d49868', 10, 3.4, 0.6);
+        fillWaveBand(ctx, width, height * 0.58, height * 0.63, '#8a3c20', 9, 2.8, 1.4);
+        fillWaveBand(ctx, width, height * 0.24, height * 0.28, '#e0b088', 8, 4.1, 2.0);
+        ctx.globalAlpha = 1;
+
+        // Impact craters
+        const craters = [
+          [0.62, 0.68, 38], [0.48, 0.74, 26], [0.15, 0.66, 32], [0.84, 0.70, 24],
+          [0.36, 0.60, 20], [0.08, 0.48, 22], [0.92, 0.52, 28], [0.56, 0.82, 18],
+          [0.22, 0.78, 16], [0.74, 0.34, 18], [0.42, 0.36, 14], [0.60, 0.22, 16],
+          [0.33, 0.70, 12], [0.88, 0.64, 15], [0.05, 0.72, 19], [0.50, 0.50, 11],
+          [0.18, 0.22, 13], [0.96, 0.78, 17], [0.40, 0.88, 21], [0.67, 0.86, 14],
+          [0.79, 0.48, 12], [0.11, 0.38, 10], [0.29, 0.64, 9], [0.53, 0.66, 13]
+        ];
+        for (let i = 0; i < craters.length; i += 1) {
+          const [nx, ny, r] = craters[i];
+          paintCrater(ctx, width * nx, height * ny, r, 'rgba(70, 28, 14, 0.55)');
+        }
+
+        // Grain — small random dabs, no heavy pixel loop
+        ctx.globalAlpha = 0.10;
+        for (let i = 0; i < 700; i += 1) {
+          ctx.fillStyle = i % 3 === 0 ? '#3a160c' : (i % 3 === 1 ? '#e8c4a0' : '#8a4020');
+          ctx.beginPath();
+          ctx.ellipse(
+            Math.random() * width,
+            Math.random() * height,
+            1.5 + Math.random() * 16,
+            1 + Math.random() * 8,
+            Math.random() * Math.PI,
+            0,
+            Math.PI * 2
+          );
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+
+        // Polar ice caps
+        ctx.fillStyle = '#f3efe8';
+        ctx.fillRect(0, 0, width, height * 0.042);
+        fillWaveBand(ctx, width, 0, height * 0.078, 'rgba(243, 239, 232, 0.96)', 7, 2.6, 0.5);
+        fillWaveBand(ctx, width, height * 0.04, height * 0.095, 'rgba(232, 224, 214, 0.75)', 9, 3.4, 1.3);
+        paintOval(ctx, width * 0.52, height * 0.03, width * 0.42, height * 0.07, 0, 'rgba(255,252,248,0.95)', 'rgba(236,228,216,0)');
+
+        fillWaveBand(ctx, width, height * 0.93, height, 'rgba(236, 228, 216, 0.95)', 8, 2.4, 0.8);
+        ctx.fillStyle = '#efe8de';
+        ctx.fillRect(0, height * 0.962, width, height * 0.038);
+        paintOval(ctx, width * 0.48, height * 0.975, width * 0.28, height * 0.05, 0.08, 'rgba(255,250,244,0.9)', 'rgba(230,220,208,0)');
+
+        return makeTexture(canvas);
+      }
+
+      const marsMap = createMarsMap();
+
+      const marsTilt = new THREE.Group();
+      marsTilt.rotation.z = THREE.MathUtils.degToRad(25.19);
+      scene.add(marsTilt);
+
+      const sphereGeometry = new THREE.SphereGeometry(1.2, 128, 96);
+
+      const marsMaterial = new THREE.MeshBasicMaterial({
+        map: marsMap
+      });
+
+      const mars = new THREE.Mesh(sphereGeometry, marsMaterial);
+      const initialRotationY = 0.85;
+      mars.rotation.y = initialRotationY;
+      marsTilt.add(mars);
+
+      const textureLoader = new THREE.TextureLoader();
+      textureLoader.setCrossOrigin('anonymous');
+      const photoUrls = [
+        'https://cdn.jsdelivr.net/gh/jeromeetienne/threex.planets@master/images/marsmap1k.jpg',
+        'https://cdn.jsdelivr.net/gh/turban/webgl-earth@master/images/marsmap1k.jpg',
+        'https://www.solarsystemscope.com/textures/download/2k_mars.jpg',
+        'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r128/examples/textures/planets/mars_1k_color.jpg'
+      ];
+      function tryPhoto(index) {
+        if (index >= photoUrls.length) return;
+        textureLoader.load(
+          photoUrls[index],
+          (texture) => {
+            texture.encoding = THREE.sRGBEncoding;
+            texture.anisotropy = Math.min(maxAnisotropy, 8);
+            texture.wrapS = THREE.RepeatWrapping;
+            texture.wrapT = THREE.ClampToEdgeWrapping;
+            texture.minFilter = THREE.LinearMipmapLinearFilter;
+            texture.magFilter = THREE.LinearFilter;
+            marsMaterial.map = texture;
+            marsMaterial.needsUpdate = true;
+          },
+          undefined,
+          () => tryPhoto(index + 1)
+        );
+      }
+      tryPhoto(0);
+
+      hideLoading();
+
+      function setTheme(t) {
+        const dark = t === 'dark';
+        document.documentElement.dataset.theme = t;
+        renderer.setClearColor(0x000000, 0);
+        starField.visible = false;  // no backdrop: the orb sits on your own page
+      }
+      setTheme(new URLSearchParams(location.search).get('theme') ||
+               (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'));
+      addEventListener('message', (e) => { if (e.data && e.data.orbTheme) setTheme(e.data.orbTheme); });
+
+      function resize() {
+        const width = window.innerWidth;
+        const height = window.innerHeight;
+        camera.aspect = width / height;
+        camera.updateProjectionMatrix();
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.5));
+        renderer.setSize(width, height);
+      }
+      window.addEventListener('resize', resize, { passive: true });
+
+      const raycaster = new THREE.Raycaster();
+      const pointer = new THREE.Vector2();
+      let lastX = null, lastY = null;
+      let userYaw = 0, spinBoost = 0;
+      let pitch = 0, targetPitch = 0;
+      renderer.domElement.addEventListener('pointermove', (e) => {
+        const bounds = renderer.domElement.getBoundingClientRect();
+        pointer.x = ((e.clientX - bounds.left) / bounds.width) * 2 - 1;
+        pointer.y = -((e.clientY - bounds.top) / bounds.height) * 2 + 1;
+        raycaster.setFromCamera(pointer, camera);
+
+        if (raycaster.intersectObject(mars, false).length === 0) {
+          lastX = lastY = null;
+          targetPitch = 0;
+          return;
+        }
+
+        if (lastX !== null) {
+          const turn = (e.clientX - lastX) * 0.0052;
+          userYaw += turn;
+          spinBoost = turn;
+          targetPitch = THREE.MathUtils.clamp(targetPitch + (e.clientY - lastY) * 0.0034, -0.62, 0.62);
+        }
+        lastX = e.clientX;
+        lastY = e.clientY;
+      });
+      renderer.domElement.addEventListener('pointerleave', () => {
+        lastX = lastY = null;
+        targetPitch = 0;
+      });
+
+      const autoRotationSpeed = 0.0016;
+      renderer.setAnimationLoop(() => {
+        userYaw += autoRotationSpeed + spinBoost;
+        spinBoost *= 0.92;
+        pitch += (targetPitch - pitch) * 0.08;
+        marsTilt.rotation.x = pitch;
+        mars.rotation.y = initialRotationY + userYaw;
+        renderer.render(scene, camera);
+      });
+    })();
+  </script>
+</body>
+</html>

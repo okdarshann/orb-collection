@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Jupiter Orb</title>
+  <style>
+    :root { --bg: #ffffff; --fg: rgba(23, 32, 54, 0.72); }
+    html[data-theme="dark"] { --bg: #07060f; --fg: rgba(226, 232, 255, 0.72); }
+    * { box-sizing: border-box; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background: transparent;
+    }
+    body { position: relative; }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      outline: none;
+      touch-action: none;
+    }
+    #loading {
+      position: fixed;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      color: var(--fg);
+      background: transparent;
+      font: 12px/1.4 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      pointer-events: none;
+      transition: opacity 500ms ease;
+      z-index: 2;
+    }
+    #loading.hidden { opacity: 0; }
+  </style>
+</head>
+<body>
+  <div id="loading">Loading Jupiter…</div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script>
+    (() => {
+      'use strict';
+
+      if (!window.THREE) {
+        document.getElementById('loading').textContent = 'Three.js could not load. Check your internet connection.';
+        return;
+      }
+
+      const loading = document.getElementById('loading');
+      function hideLoading() {
+        loading.classList.add('hidden');
+      }
+
+      const scene = new THREE.Scene();
+
+      const starPositions = [];
+      const starColors = [];
+      const starPalette = [new THREE.Color(0xffffff), new THREE.Color(0xb9d7ff), new THREE.Color(0xffdfc2)];
+      for (let i = 0; i < 900; i += 1) {
+        const z = Math.random() * 2 - 1;
+        const angle = Math.random() * Math.PI * 2;
+        const radius = 28;
+        const ring = Math.sqrt(1 - z * z);
+        starPositions.push(radius * ring * Math.cos(angle), radius * ring * Math.sin(angle), radius * z);
+        const color = starPalette[Math.floor(Math.random() * starPalette.length)].clone();
+        const brightness = 0.45 + Math.random() * 0.55;
+        starColors.push(color.r * brightness, color.g * brightness, color.b * brightness);
+      }
+      const starGeometry = new THREE.BufferGeometry();
+      starGeometry.setAttribute('position', new THREE.Float32BufferAttribute(starPositions, 3));
+      starGeometry.setAttribute('color', new THREE.Float32BufferAttribute(starColors, 3));
+      const starField = new THREE.Points(starGeometry, new THREE.PointsMaterial({
+        size: 0.055,
+        sizeAttenuation: true,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.82,
+        depthWrite: false
+      }));
+      starField.frustumCulled = false;
+      scene.add(starField);
+
+      const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 100);
+      camera.position.set(0, 0, 4.5);
+
+      const renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: true,
+        powerPreference: 'high-performance'
+      });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.5));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setClearColor(0x000000, 0);
+      renderer.outputEncoding = THREE.sRGBEncoding;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.05;
+      document.body.appendChild(renderer.domElement);
+
+      const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
+
+      function makeTexture(canvas) {
+        const texture = new THREE.CanvasTexture(canvas);
+        texture.encoding = THREE.sRGBEncoding;
+        texture.anisotropy = Math.min(maxAnisotropy, 8);
+        texture.wrapS = THREE.RepeatWrapping;
+        texture.wrapT = THREE.ClampToEdgeWrapping;
+        texture.minFilter = THREE.LinearMipmapLinearFilter;
+        texture.magFilter = THREE.LinearFilter;
+        texture.needsUpdate = true;
+        return texture;
+      }
+
+      function fillWaveBand(ctx, width, y0, y1, color, amp, freq, phase) {
+        ctx.beginPath();
+        ctx.moveTo(0, y0);
+        for (let x = 0; x <= width; x += 4) {
+          const t = x / width;
+          const wave = Math.sin(t * Math.PI * 2 * freq + phase) * amp
+            + Math.sin(t * Math.PI * 2 * freq * 2.15 + phase * 1.6) * amp * 0.38
+            + Math.sin(t * Math.PI * 2 * freq * 5.4 + phase * 0.7) * amp * 0.12;
+          ctx.lineTo(x, y0 + wave);
+        }
+        for (let x = width; x >= 0; x -= 4) {
+          const t = x / width;
+          const wave = Math.sin(t * Math.PI * 2 * freq + phase + 0.35) * amp * 0.75
+            + Math.sin(t * Math.PI * 2 * freq * 1.7 + phase * 0.8) * amp * 0.28;
+          ctx.lineTo(x, y1 + wave);
+        }
+        ctx.closePath();
+        ctx.fillStyle = color;
+        ctx.fill();
+      }
+
+      function strokeWave(ctx, width, y, color, amp, freq, phase, lineWidth) {
+        ctx.beginPath();
+        ctx.lineWidth = lineWidth;
+        ctx.strokeStyle = color;
+        ctx.lineJoin = 'round';
+        for (let x = 0; x <= width; x += 4) {
+          const t = x / width;
+          const wave = Math.sin(t * Math.PI * 2 * freq + phase) * amp
+            + Math.sin(t * Math.PI * 2 * freq * 1.85 + phase * 1.3) * amp * 0.42
+            + Math.sin(t * Math.PI * 2 * freq * 4.6 + phase * 0.5) * amp * 0.14;
+          if (x === 0) ctx.moveTo(x, y + wave);
+          else ctx.lineTo(x, y + wave);
+        }
+        ctx.stroke();
+      }
+
+      function paintOval(ctx, x, y, rx, ry, rot, inner, outer) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(rot);
+        const glow = ctx.createRadialGradient(0, 0, 1, 0, 0, rx);
+        glow.addColorStop(0, inner);
+        glow.addColorStop(0.55, outer);
+        glow.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function paintSolidOval(ctx, x, y, rx, ry, rot, color) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(rot);
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Fast canvas Jupiter: belts, zones, Great Red Spot. No heavy pixel loops.
+      function createJupiterMap() {
+        const width = 2048;
+        const height = 1024;
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+
+        const sky = ctx.createLinearGradient(0, 0, 0, height);
+        sky.addColorStop(0.00, '#8f7763');
+        sky.addColorStop(0.08, '#c4a888');
+        sky.addColorStop(0.16, '#e6d0aa');
+        sky.addColorStop(0.28, '#f0ddb4');
+        sky.addColorStop(0.42, '#e8d2a6');
+        sky.addColorStop(0.50, '#f3e4bc');
+        sky.addColorStop(0.58, '#dcb07a');
+        sky.addColorStop(0.70, '#c99262');
+        sky.addColorStop(0.84, '#b89270');
+        sky.addColorStop(1.00, '#8f7763');
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, width, height);
+
+        const belts = [
+          [0.09, 0.15, '#7a4a2c', 10, 3.1, 0.4],
+          [0.16, 0.22, '#c9a478', 8, 4.4, 1.8],
+          [0.22, 0.29, '#6a3216', 12, 2.5, 1.1],
+          [0.30, 0.36, '#e2c898', 7, 3.8, 0.6],
+          [0.36, 0.46, '#5a2812', 14, 2.15, 0.2],
+          [0.47, 0.54, '#f4e6c0', 6, 4.6, 2.4],
+          [0.54, 0.64, '#7a3816', 15, 2.7, 1.7],
+          [0.65, 0.72, '#d4a878', 8, 3.5, 0.9],
+          [0.73, 0.80, '#623016', 11, 2.3, 2.8],
+          [0.81, 0.88, '#c49a70', 8, 3.9, 0.3],
+          [0.89, 0.94, '#8a5a3a', 7, 2.8, 1.4]
+        ];
+        for (let i = 0; i < belts.length; i += 1) {
+          const [a, b, color, amp, freq, phase] = belts[i];
+          fillWaveBand(ctx, width, height * a, height * b, color, amp, freq, phase);
+        }
+
+        ctx.globalAlpha = 0.34;
+        fillWaveBand(ctx, width, height * 0.19, height * 0.235, '#f6e8c4', 7, 5.6, 0.6);
+        fillWaveBand(ctx, width, height * 0.475, height * 0.53, '#fff6d8', 6, 4.4, 1.4);
+        fillWaveBand(ctx, width, height * 0.64, height * 0.68, '#f0cc98', 7, 3.7, 2.1);
+        fillWaveBand(ctx, width, height * 0.335, height * 0.365, '#ead4a4', 5, 6.2, 0.9);
+        ctx.globalAlpha = 1;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'multiply';
+        ctx.globalAlpha = 0.18;
+        for (let i = 0; i < 22; i += 1) {
+          const y = height * (0.06 + i * 0.041);
+          fillWaveBand(ctx, width, y, y + 12, i % 2 ? '#4a2010' : '#2a140c', 5 + (i % 3) * 2, 3.2 + (i % 5) * 0.35, i * 0.71);
+        }
+        ctx.restore();
+
+        ctx.globalAlpha = 0.55;
+        const filaments = [
+          [0.15, '#5a2814', 8, 3.2, 0.2, 2.2],
+          [0.225, '#3a180c', 10, 2.6, 1.1, 2.6],
+          [0.36, '#4a1c10', 9, 2.2, 0.4, 2.4],
+          [0.455, '#3a1408', 11, 2.1, 1.8, 2.8],
+          [0.545, '#4a180c', 12, 2.7, 0.9, 2.5],
+          [0.64, '#3a160a', 10, 2.4, 2.2, 2.3],
+          [0.73, '#4a2010', 9, 2.3, 0.6, 2.2],
+          [0.805, '#3a180c', 8, 2.8, 1.5, 2.0]
+        ];
+        for (let i = 0; i < filaments.length; i += 1) {
+          const [y, color, amp, freq, phase, lw] = filaments[i];
+          strokeWave(ctx, width, height * y, color, amp, freq, phase, lw);
+        }
+        ctx.globalAlpha = 1;
+
+        ctx.globalAlpha = 0.28;
+        for (let i = 0; i < 14; i += 1) {
+          strokeWave(
+            ctx,
+            width,
+            height * (0.12 + i * 0.055),
+            i % 2 ? 'rgba(255,236,196,0.9)' : 'rgba(90,40,16,0.7)',
+            4 + (i % 4),
+            4.2 + (i % 3) * 0.8,
+            i * 0.83,
+            1.4
+          );
+        }
+        ctx.globalAlpha = 1;
+
+        // Great Red Spot in the South Equatorial Belt
+        const grsX = width * 0.62;
+        const grsY = height * 0.61;
+        paintSolidOval(ctx, grsX, grsY, 118, 62, -0.16, 'rgba(168, 64, 36, 0.95)');
+        paintOval(ctx, grsX, grsY, 112, 58, -0.16, 'rgba(214, 92, 52, 0.95)', 'rgba(150, 52, 28, 0.55)');
+        paintOval(ctx, grsX + 8, grsY - 4, 64, 34, -0.18, 'rgba(236, 150, 92, 0.7)', 'rgba(200, 80, 44, 0.0)');
+        paintOval(ctx, grsX - 18, grsY + 6, 38, 20, 0.4, 'rgba(120, 42, 24, 0.55)', 'rgba(120, 42, 24, 0.0)');
+
+        ctx.save();
+        ctx.translate(grsX, grsY);
+        ctx.rotate(-0.16);
+        ctx.strokeStyle = 'rgba(90, 28, 14, 0.35)';
+        ctx.lineWidth = 3;
+        for (let i = 0; i < 4; i += 1) {
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 108 - i * 18, 56 - i * 10, 0.15 * i, 0.4, Math.PI * 1.6);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // Oval BA and other storms
+        paintOval(ctx, width * 0.38, height * 0.695, 52, 26, 0.12, 'rgba(244, 214, 168, 0.85)', 'rgba(220, 170, 120, 0.0)');
+        paintOval(ctx, width * 0.78, height * 0.41, 58, 18, 0.05, 'rgba(92, 48, 28, 0.6)', 'rgba(92, 48, 28, 0.0)');
+        paintOval(ctx, width * 0.22, height * 0.33, 42, 16, -0.08, 'rgba(110, 62, 34, 0.5)', 'rgba(110, 62, 34, 0.0)');
+        paintOval(ctx, width * 0.84, height * 0.58, 34, 14, 0.2, 'rgba(236, 196, 140, 0.5)', 'rgba(236, 196, 140, 0.0)');
+        paintOval(ctx, width * 0.12, height * 0.52, 46, 14, -0.04, 'rgba(248, 228, 180, 0.45)', 'rgba(248, 228, 180, 0.0)');
+        paintOval(ctx, width * 0.48, height * 0.27, 40, 13, 0.1, 'rgba(90, 48, 24, 0.4)', 'rgba(90, 48, 24, 0.0)');
+
+        const noise = document.createElement('canvas');
+        noise.width = 512;
+        noise.height = 256;
+        const nctx = noise.getContext('2d');
+        const img = nctx.createImageData(512, 256);
+        const px = img.data;
+        for (let i = 0; i < px.length; i += 4) {
+          const n = (Math.random() * 255) | 0;
+          px[i] = n;
+          px[i + 1] = n;
+          px[i + 2] = n;
+          px[i + 3] = 28;
+        }
+        nctx.putImageData(img, 0, 0);
+        ctx.globalCompositeOperation = 'overlay';
+        ctx.drawImage(noise, 0, 0, width, height);
+        ctx.globalCompositeOperation = 'source-over';
+
+        const polar = ctx.createLinearGradient(0, 0, 0, height);
+        polar.addColorStop(0.00, 'rgba(132, 112, 92, 0.55)');
+        polar.addColorStop(0.12, 'rgba(132, 112, 92, 0)');
+        polar.addColorStop(0.88, 'rgba(132, 112, 92, 0)');
+        polar.addColorStop(1.00, 'rgba(132, 112, 92, 0.55)');
+        ctx.fillStyle = polar;
+        ctx.fillRect(0, 0, width, height);
+
+        return makeTexture(canvas);
+      }
+
+      const jupiterMap = createJupiterMap();
+
+      const jupiterTilt = new THREE.Group();
+      jupiterTilt.rotation.z = THREE.MathUtils.degToRad(-3.13);
+      scene.add(jupiterTilt);
+
+      const polarScale = 0.935;
+      const sphereGeometry = new THREE.SphereGeometry(1.2, 128, 96);
+
+      const jupiterMaterial = new THREE.MeshBasicMaterial({
+        map: jupiterMap
+      });
+
+      const jupiter = new THREE.Mesh(sphereGeometry, jupiterMaterial);
+      jupiter.scale.set(1, polarScale, 1);
+      const initialRotationY = 0.85;
+      jupiter.rotation.y = initialRotationY;
+      jupiterTilt.add(jupiter);
+
+      const textureLoader = new THREE.TextureLoader();
+      textureLoader.setCrossOrigin('anonymous');
+      const photoUrls = [
+        'https://cdn.jsdelivr.net/gh/jeromeetienne/threex.planets@master/images/jupitermap.jpg',
+        'https://cdn.jsdelivr.net/gh/turban/webgl-earth@master/images/jupitermap.jpg',
+        'https://www.solarsystemscope.com/textures/download/2k_jupiter.jpg'
+      ];
+      function tryPhoto(index) {
+        if (index >= photoUrls.length) return;
+        textureLoader.load(
+          photoUrls[index],
+          (texture) => {
+            texture.encoding = THREE.sRGBEncoding;
+            texture.anisotropy = Math.min(maxAnisotropy, 8);
+            texture.wrapS = THREE.RepeatWrapping;
+            texture.wrapT = THREE.ClampToEdgeWrapping;
+            texture.minFilter = THREE.LinearMipmapLinearFilter;
+            texture.magFilter = THREE.LinearFilter;
+            jupiterMaterial.map = texture;
+            jupiterMaterial.needsUpdate = true;
+          },
+          undefined,
+          () => tryPhoto(index + 1)
+        );
+      }
+      tryPhoto(0);
+
+      hideLoading();
+
+      function setTheme(t) {
+        const dark = t === 'dark';
+        document.documentElement.dataset.theme = t;
+        renderer.setClearColor(0x000000, 0);
+        starField.visible = false;  // no backdrop: the orb sits on your own page
+      }
+      setTheme(new URLSearchParams(location.search).get('theme') ||
+               (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'));
+      addEventListener('message', (e) => { if (e.data && e.data.orbTheme) setTheme(e.data.orbTheme); });
+
+      function resize() {
+        const width = window.innerWidth;
+        const height = window.innerHeight;
+        camera.aspect = width / height;
+        camera.updateProjectionMatrix();
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.5));
+        renderer.setSize(width, height);
+      }
+      window.addEventListener('resize', resize, { passive: true });
+
+      const raycaster = new THREE.Raycaster();
+      const pointer = new THREE.Vector2();
+      let lastX = null, lastY = null;
+      let userYaw = 0, spinBoost = 0;
+      let pitch = 0, targetPitch = 0;
+      renderer.domElement.addEventListener('pointermove', (e) => {
+        const bounds = renderer.domElement.getBoundingClientRect();
+        pointer.x = ((e.clientX - bounds.left) / bounds.width) * 2 - 1;
+        pointer.y = -((e.clientY - bounds.top) / bounds.height) * 2 + 1;
+        raycaster.setFromCamera(pointer, camera);
+
+        if (raycaster.intersectObject(jupiter, false).length === 0) {
+          lastX = lastY = null;
+          targetPitch = 0;
+          return;
+        }
+
+        if (lastX !== null) {
+          const turn = (e.clientX - lastX) * 0.0052;
+          userYaw += turn;
+          spinBoost = turn;
+          targetPitch = THREE.MathUtils.clamp(targetPitch + (e.clientY - lastY) * 0.0034, -0.62, 0.62);
+        }
+        lastX = e.clientX;
+        lastY = e.clientY;
+      });
+      renderer.domElement.addEventListener('pointerleave', () => {
+        lastX = lastY = null;
+        targetPitch = 0;
+      });
+
+      const autoRotationSpeed = 0.0018;
+      renderer.setAnimationLoop(() => {
+        userYaw += autoRotationSpeed + spinBoost;
+        spinBoost *= 0.92;
+        pitch += (targetPitch - pitch) * 0.08;
+        jupiterTilt.rotation.x = pitch;
+        jupiter.rotation.y = initialRotationY + userYaw;
+        renderer.render(scene, camera);
+      });
+    })();
+  </script>
+</body>
+</html>

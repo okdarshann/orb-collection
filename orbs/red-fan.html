@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Red Fan</title>
+  <style>
+    :root {
+      background: transparent;
+      font-family: system-ui, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+    }
+
+    body {
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+      background: transparent;
+    }
+
+    .fan-button {
+      display: grid;
+      width: 140px;
+      height: 140px;
+      padding: 0;
+      place-items: center;
+      border: 0;
+      border-radius: 50%;
+      background: transparent;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .fan {
+      width: 100px;
+      height: 100px;
+      overflow: visible;
+      color: #b5121b;
+      transform-origin: center;
+      animation: none;
+    }
+
+    .fan-button:hover .fan,
+    .fan-button:focus-visible .fan {
+      animation: spin 0.55s linear infinite;
+    }
+
+    .fan-blades path {
+      transform-box: view-box;
+      transform-origin: center;
+      animation: blade-extend 0.8s ease-in-out infinite;
+    }
+
+    .fan-blades path:nth-child(2) { --blade-index: 1; }
+    .fan-blades path:nth-child(3) { --blade-index: 2; }
+    .fan-blades path:nth-child(4) { --blade-index: 3; }
+    .fan-blades path:nth-child(5) { --blade-index: 4; }
+    .fan-blades path:nth-child(6) { --blade-index: 5; }
+    .fan-blades path:nth-child(7) { --blade-index: 6; }
+    .fan-blades path:nth-child(8) { --blade-index: 7; }
+
+    .fan-blades path { animation-delay: calc(var(--blade-index, 0) * 0.1s); }
+
+    .fan-button:hover .fan-blades path,
+    .fan-button:focus-visible .fan-blades path {
+      animation-duration: 0.55s;
+      animation-delay: calc(var(--blade-index, 0) * 0.07s);
+    }
+
+    .fan-button:focus-visible {
+      outline: 2px solid #d83227;
+      outline-offset: 2px;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    @keyframes blade-extend {
+      0%, 100% { transform: scale(0.9); }
+      50% { transform: scale(1.3); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .fan-button:hover .fan,
+      .fan-button:focus-visible .fan {
+        animation-duration: 2.5s;
+      }
+    }
+  </style>
+</head>
+<body>
+  <button class="fan-button" type="button" aria-label="Spin the red fan">
+    <svg class="fan" viewBox="0 0 48 48" aria-hidden="true">
+      <g class="fan-blades" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="3.5">
+        <path d="M24 21V3" />
+        <path d="M26 22 37 7" />
+        <path d="M27 24 45 21" />
+        <path d="M27 26 43 34" />
+        <path d="M25 27 31 45" />
+        <path d="M23 27 12 42" />
+        <path d="M21 25 3 27" />
+        <path d="M22 23 7 13" />
+      </g>
+      <circle cx="24" cy="24" r="3.1" fill="currentColor" />
+    </svg>
+  </button>
+</body>
+</html>

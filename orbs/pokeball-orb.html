@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Poké Ball</title>
+  <style>
+    :root { --bg: #ffffff; --fg: rgba(23, 32, 54, 0.72); }
+    html[data-theme="dark"] { --bg: #07060f; --fg: rgba(226, 232, 255, 0.72); }
+    * { box-sizing: border-box; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background: transparent;
+    }
+    body { position: relative; }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      outline: none;
+      touch-action: none;
+    }
+    #loading {
+      position: fixed;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      color: var(--fg);
+      background: transparent;
+      font: 12px/1.4 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      pointer-events: none;
+      transition: opacity 500ms ease;
+      z-index: 2;
+    }
+    #loading.hidden { opacity: 0; }
+  </style>
+</head>
+<body>
+  <div id="loading">Loading Poké Ball…</div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script>
+    (() => {
+      'use strict';
+
+      if (!window.THREE) {
+        document.getElementById('loading').textContent = 'Three.js could not load. Check your internet connection.';
+        return;
+      }
+
+      const loading = document.getElementById('loading');
+      function hideLoading() {
+        loading.classList.add('hidden');
+      }
+
+      const scene = new THREE.Scene();
+
+      const starPositions = [];
+      const starColors = [];
+      const starPalette = [new THREE.Color(0xffffff), new THREE.Color(0xb9d7ff), new THREE.Color(0xffdfc2)];
+      for (let i = 0; i < 900; i += 1) {
+        const z = Math.random() * 2 - 1;
+        const angle = Math.random() * Math.PI * 2;
+        const radius = 28;
+        const ring = Math.sqrt(1 - z * z);
+        starPositions.push(radius * ring * Math.cos(angle), radius * ring * Math.sin(angle), radius * z);
+        const color = starPalette[Math.floor(Math.random() * starPalette.length)].clone();
+        const brightness = 0.45 + Math.random() * 0.55;
+        starColors.push(color.r * brightness, color.g * brightness, color.b * brightness);
+      }
+      const starGeometry = new THREE.BufferGeometry();
+      starGeometry.setAttribute('position', new THREE.Float32BufferAttribute(starPositions, 3));
+      starGeometry.setAttribute('color', new THREE.Float32BufferAttribute(starColors, 3));
+      const starField = new THREE.Points(starGeometry, new THREE.PointsMaterial({
+        size: 0.055,
+        sizeAttenuation: true,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.82,
+        depthWrite: false
+      }));
+      starField.frustumCulled = false;
+      scene.add(starField);
+
+      const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 100);
+      camera.position.set(0, 0, 6.15);
+
+      const renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: true,
+        powerPreference: 'high-performance'
+      });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.5));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setClearColor(0x000000, 0);
+      renderer.outputEncoding = THREE.sRGBEncoding;
+      document.body.appendChild(renderer.domElement);
+
+      const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
+
+      function makeTexture(canvas, wrapS, wrapT, srgb) {
+        const texture = new THREE.CanvasTexture(canvas);
+        if (srgb !== false) texture.encoding = THREE.sRGBEncoding;
+        texture.anisotropy = Math.min(maxAnisotropy, 8);
+        texture.wrapS = wrapS || THREE.RepeatWrapping;
+        texture.wrapT = wrapT || THREE.ClampToEdgeWrapping;
+        texture.minFilter = THREE.LinearMipmapLinearFilter;
+        texture.magFilter = THREE.LinearFilter;
+        texture.needsUpdate = true;
+        return texture;
+      }
+
+      function createStudioEnv() {
+        const width = 512;
+        const height = 256;
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+
+        const sky = ctx.createLinearGradient(0, 0, 0, height);
+        sky.addColorStop(0, '#f4f6fb');
+        sky.addColorStop(0.42, '#cfd6e4');
+        sky.addColorStop(0.52, '#9aa3b4');
+        sky.addColorStop(1, '#5c6370');
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, width, height);
+
+        const windowGlow = ctx.createRadialGradient(width * 0.72, height * 0.28, 8, width * 0.72, height * 0.28, 220);
+        windowGlow.addColorStop(0, 'rgba(255,255,255,0.25)');
+        windowGlow.addColorStop(0.35, 'rgba(255,255,255,0.08)');
+        windowGlow.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = windowGlow;
+        ctx.fillRect(0, 0, width, height);
+
+        const fill2 = ctx.createRadialGradient(width * 0.22, height * 0.4, 4, width * 0.22, height * 0.4, 180);
+        fill2.addColorStop(0, 'rgba(220, 230, 255, 0.12)');
+        fill2.addColorStop(1, 'rgba(220, 230, 255, 0)');
+        ctx.fillStyle = fill2;
+        ctx.fillRect(0, 0, width, height);
+
+        const tex = makeTexture(canvas, THREE.ClampToEdgeWrapping, THREE.ClampToEdgeWrapping);
+        tex.mapping = THREE.EquirectangularReflectionMapping;
+        return tex;
+      }
+
+      // Equirectangular Poké Ball: red north, white south, black belt, button at +Z (u = 0.25).
+      function createPokeTextures() {
+        const width = 1024;
+        const height = 512;
+        const mapCanvas = document.createElement('canvas');
+        mapCanvas.width = width;
+        mapCanvas.height = height;
+        const ctx = mapCanvas.getContext('2d');
+
+        const bumpCanvas = document.createElement('canvas');
+        bumpCanvas.width = width;
+        bumpCanvas.height = height;
+        const bctx = bumpCanvas.getContext('2d');
+        bctx.fillStyle = '#8c8c8c';
+        bctx.fillRect(0, 0, width, height);
+
+        const equator = height * 0.5;
+        const bandHalf = height * 0.048;
+
+        const white = ctx.createLinearGradient(0, equator, 0, height);
+        white.addColorStop(0, '#f4f4f5');
+        white.addColorStop(0.18, '#ffffff');
+        white.addColorStop(1, '#e4e5e8');
+        ctx.fillStyle = white;
+        ctx.fillRect(0, equator, width, height - equator);
+
+        const red = ctx.createLinearGradient(0, 0, 0, equator);
+        red.addColorStop(0.00, '#7a0010');
+        red.addColorStop(0.20, '#a30014');
+        red.addColorStop(0.55, '#cc001a');
+        red.addColorStop(0.85, '#a30014');
+        red.addColorStop(1.00, '#7a0010');
+        ctx.fillStyle = red;
+        ctx.fillRect(0, 0, width, equator);
+
+        // slight shadow near equator on the red side
+        const redShade = ctx.createLinearGradient(0, equator - bandHalf * 4, 0, equator);
+        redShade.addColorStop(0, 'rgba(0,0,0,0)');
+        redShade.addColorStop(1, 'rgba(0, 0, 0, 0.18)');
+        ctx.fillStyle = redShade;
+        ctx.fillRect(0, equator - bandHalf * 4, width, bandHalf * 4);
+
+        const band = ctx.createLinearGradient(0, equator - bandHalf, 0, equator + bandHalf);
+        band.addColorStop(0.00, '#2a2a2a');
+        band.addColorStop(0.12, '#0c0c0c');
+        band.addColorStop(0.50, '#1c1c1c');
+        band.addColorStop(0.88, '#0c0c0c');
+        band.addColorStop(1.00, '#2a2a2a');
+        ctx.fillStyle = band;
+        ctx.fillRect(0, equator - bandHalf, width, bandHalf * 2);
+
+        ctx.fillStyle = 'rgba(255,255,255,0.16)';
+        ctx.fillRect(0, equator - bandHalf, width, 3);
+        ctx.fillStyle = 'rgba(255,255,255,0.08)';
+        ctx.fillRect(0, equator + bandHalf - 3, width, 3);
+
+        bctx.fillStyle = '#d8d8d8';
+        bctx.fillRect(0, equator - bandHalf, width, bandHalf * 2);
+        bctx.fillStyle = '#b0b0b0';
+        bctx.fillRect(0, equator - bandHalf, width, 6);
+        bctx.fillRect(0, equator + bandHalf - 6, width, 6);
+
+        const bx = width * 0.25;
+        const by = equator;
+        const br = height * 0.155;
+
+        function circle(target, x, y, r, color) {
+          target.beginPath();
+          target.arc(x, y, r, 0, Math.PI * 2);
+          target.fillStyle = color;
+          target.fill();
+        }
+
+        circle(ctx, bx, by, br * 1.08, '#0a0a0a');
+        circle(ctx, bx, by, br * 0.86, '#f4f4f6');
+        circle(ctx, bx, by, br * 0.58, '#111111');
+        circle(ctx, bx, by, br * 0.42, '#ececf0');
+
+        const knob = ctx.createRadialGradient(bx - br * 0.12, by - br * 0.12, 2, bx, by, br * 0.42);
+        knob.addColorStop(0, '#ffffff');
+        knob.addColorStop(0.45, '#e8e8ee');
+        knob.addColorStop(1, '#c8c8d0');
+        ctx.beginPath();
+        ctx.arc(bx, by, br * 0.42, 0, Math.PI * 2);
+        ctx.fillStyle = knob;
+        ctx.fill();
+
+        circle(bctx, bx, by, br * 1.08, '#5a5a5a');
+        circle(bctx, bx, by, br * 0.86, '#cfcfcf');
+        circle(bctx, bx, by, br * 0.58, '#6a6a6a');
+        circle(bctx, bx, by, br * 0.42, '#e8e8e8');
+
+        return {
+          map: makeTexture(mapCanvas),
+          bump: makeTexture(bumpCanvas, THREE.RepeatWrapping, THREE.ClampToEdgeWrapping, false)
+        };
+      }
+
+      const envMap = createStudioEnv();
+      const pokeTextures = createPokeTextures();
+
+      const restPitch = 0.28;
+      const pokeTilt = new THREE.Group();
+      pokeTilt.rotation.x = restPitch;
+      scene.add(pokeTilt);
+
+      const pokeAxis = new THREE.Group();
+      pokeTilt.add(pokeAxis);
+
+      const ballGroup = new THREE.Group();
+      pokeAxis.add(ballGroup);
+
+      const ballRadius = 1.48;
+      const sphereGeometry = new THREE.SphereGeometry(ballRadius, 64, 48);
+
+      const ballMaterial = new THREE.MeshPhongMaterial({
+        map: pokeTextures.map,
+        bumpMap: pokeTextures.bump,
+        bumpScale: 0.04,
+        specular: 0x3a3a3a,
+        shininess: 30,
+        envMap: envMap,
+        reflectivity: 0.08,
+        combine: THREE.MultiplyOperation
+      });
+
+      const ball = new THREE.Mesh(sphereGeometry, ballMaterial);
+      ballGroup.rotation.y = 0;
+      ballGroup.add(ball);
+
+      const blackMat = new THREE.MeshPhongMaterial({
+        color: 0x111111,
+        specular: 0x222222,
+        shininess: 20,
+        envMap: envMap,
+        reflectivity: 0.05
+      });
+      const whiteMat = new THREE.MeshPhongMaterial({
+        color: 0xf3f3f6,
+        specular: 0x444444,
+        shininess: 25,
+        envMap: envMap,
+        reflectivity: 0.08
+      });
+      const knobMat = new THREE.MeshPhongMaterial({
+        color: 0xe8e8ee,
+        specular: 0x555555,
+        shininess: 30,
+        envMap: envMap,
+        reflectivity: 0.1
+      });
+
+      function disc(radius, thickness, material, z) {
+        const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, thickness, 64), material);
+        mesh.rotation.x = Math.PI / 2;
+        mesh.position.z = z;
+        return mesh;
+      }
+
+      const buttonOuter = 0.34;
+      const surfaceZ = Math.sqrt(Math.max(0.0001, ballRadius * ballRadius - buttonOuter * buttonOuter));
+      const button = new THREE.Group();
+      button.add(disc(buttonOuter, 0.05, blackMat, surfaceZ + 0.012));
+      button.add(disc(0.275, 0.055, whiteMat, surfaceZ + 0.02));
+      button.add(disc(0.18, 0.06, blackMat, surfaceZ + 0.026));
+      button.add(disc(0.132, 0.07, knobMat, surfaceZ + 0.034));
+
+      const lip = new THREE.Mesh(new THREE.TorusGeometry(0.275, 0.018, 16, 72), blackMat);
+      lip.position.z = surfaceZ + 0.03;
+      button.add(lip);
+      ballGroup.add(button);
+
+      const hitBall = new THREE.Mesh(
+        new THREE.SphereGeometry(ballRadius * 1.08, 32, 24),
+        new THREE.MeshBasicMaterial({ visible: false })
+      );
+      pokeAxis.add(hitBall);
+
+      const hemi = new THREE.HemisphereLight(0xffffff, 0x444459, 0.42);
+      scene.add(hemi);
+      const key = new THREE.DirectionalLight(0xffffff, 1.2);
+      key.position.set(3.6, 4.4, 5.6);
+      scene.add(key);
+      const fill = new THREE.DirectionalLight(0xffffff, 0.38);
+      fill.position.set(-4.2, 1.4, 3.2);
+      scene.add(fill);
+      const rim = new THREE.DirectionalLight(0xffffff, 0.45);
+      rim.position.set(-1.8, 3.2, -5.2);
+      scene.add(rim);
+
+      hideLoading();
+
+      function setTheme(t) {
+        const dark = t === 'dark';
+        document.documentElement.dataset.theme = t;
+        renderer.setClearColor(0x000000, 0);
+        starField.visible = false;  // no backdrop: the orb sits on your own page
+      }
+      setTheme(new URLSearchParams(location.search).get('theme') ||
+               (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'));
+      addEventListener('message', (e) => { if (e.data && e.data.orbTheme) setTheme(e.data.orbTheme); });
+
+      function resize() {
+        const width = window.innerWidth;
+        const height = window.innerHeight;
+        camera.aspect = width / height;
+        camera.updateProjectionMatrix();
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.5));
+        renderer.setSize(width, height);
+      }
+      window.addEventListener('resize', resize, { passive: true });
+
+      const raycaster = new THREE.Raycaster();
+      const pointer = new THREE.Vector2();
+      let lastX = null, lastY = null;
+      let hovering = false;
+      let userYaw = 0;
+      let pitch = restPitch, targetPitch = restPitch;
+      const pickables = [hitBall, ball, button];
+
+      function pointerOnOrb(e) {
+        const bounds = renderer.domElement.getBoundingClientRect();
+        pointer.x = ((e.clientX - bounds.left) / bounds.width) * 2 - 1;
+        pointer.y = -((e.clientY - bounds.top) / bounds.height) * 2 + 1;
+        raycaster.setFromCamera(pointer, camera);
+        return raycaster.intersectObjects(pickables, true).length > 0;
+      }
+
+      renderer.domElement.addEventListener('pointermove', (e) => {
+        hovering = pointerOnOrb(e);
+        renderer.domElement.style.cursor = hovering ? 'grab' : 'default';
+
+        if (!hovering) {
+          lastX = lastY = null;
+          targetPitch = restPitch;
+          return;
+        }
+
+        const dx = e.movementX != null ? e.movementX : (lastX === null ? 0 : e.clientX - lastX);
+        const dy = e.movementY != null ? e.movementY : (lastY === null ? 0 : e.clientY - lastY);
+        if (lastX !== null) {
+          const turn = dx * 0.0052;
+          userYaw += turn;
+          targetPitch = THREE.MathUtils.clamp(
+            targetPitch + dy * 0.0034,
+            restPitch - 0.55,
+            restPitch + 0.5
+          );
+        }
+        lastX = e.clientX;
+        lastY = e.clientY;
+      });
+      renderer.domElement.addEventListener('pointerleave', () => {
+        lastX = lastY = null;
+        hovering = false;
+        targetPitch = restPitch;
+        renderer.domElement.style.cursor = 'default';
+      });
+
+      renderer.setAnimationLoop(() => {
+        pitch += (targetPitch - pitch) * 0.08;
+        pokeTilt.rotation.x = pitch;
+        pokeAxis.rotation.y = userYaw;
+        ballGroup.rotation.y = 0;
+        renderer.render(scene, camera);
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Orb Ball Animation</title>
+  <style>
+    /* Stage / Background */
+    body {
+      min-height: 100vh;
+      margin: 0;
+      background: transparent;
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+    }
+
+    /* Ball Wrapper */
+    .xb-ball {
+      position: relative;
+      width: 120px;
+      height: 120px;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: transform .25s ease;
+    }
+    .xb-ball:hover {
+      transform: scale(1.08);
+    }
+
+    /* Orb Size & Variables */
+    .xb-orb {
+      --s: 92px;            /* Orb diameter */
+      --blue: #4d9bff;      /* Left eye color */
+      --green: #6ee23a;     /* Right eye color */
+      position: relative;
+      width: var(--s);
+      height: var(--s);
+      perspective: calc(var(--s) * 3);
+      margin-top: -8px;
+    }
+
+    /* Floating Shadow */
+    .xb-orb-sh {
+      position: absolute;
+      left: 50%;
+      bottom: calc(var(--s) * -.14);
+      width: 68%;
+      height: calc(var(--s) * .1);
+      margin-left: -34%;
+      border-radius: 50%;
+      background: radial-gradient(closest-side, rgba(15,23,42,.45), rgba(15,23,42,0));
+      animation: xbSh 4.8s ease-in-out infinite;
+    }
+
+    /* 3D Sphere Body */
+    .xb-orb-b {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      background: radial-gradient(circle at 34% 26%, #477698 0, #234d70 30%, #102f50 64%, #071b32 100%);
+      box-shadow: 
+        inset 0 calc(var(--s) * -.07) calc(var(--s) * .14) rgba(2,15,31,.48),
+        inset 0 calc(var(--s) * .015) calc(var(--s) * .03) rgba(190,224,255,.12),
+        0 calc(var(--s) * .04) calc(var(--s) * .09) rgba(5,24,46,.4);
+      animation: xbFl 4.8s ease-in-out infinite;
+      will-change: transform;
+    }
+
+    /* Specular Surface Reflection */
+    .xb-orb-b::before {
+      content: "";
+      position: absolute;
+      top: 5%;
+      left: 15%;
+      width: 44%;
+      height: 27%;
+      border-radius: 50%;
+      background: linear-gradient(180deg, rgba(255,255,255,.22), rgba(255,255,255,0));
+      filter: blur(calc(var(--s) * .012));
+      transform: rotate(-20deg);
+      pointer-events: none;
+    }
+
+    /* Bottom Dual-Color Ambient Glow */
+    .xb-orb-b::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      pointer-events: none;
+      background: 
+        radial-gradient(circle at 82% 92%, rgba(77,155,255,.20), transparent 40%),
+        radial-gradient(circle at 18% 92%, rgba(110,226,58,.12), transparent 36%);
+    }
+
+    /* Face Layer */
+    .xb-orb-f {
+      position: absolute;
+      inset: 0;
+      will-change: transform;
+    }
+
+    /* Glowing Eyes */
+    .xb-eye {
+      position: absolute;
+      top: 39%;
+      width: 12.5%;
+      height: 24%;
+      border-radius: 999px;
+      transform-origin: 50% 50%;
+      transition: transform .1s cubic-bezier(.4, 0, .2, 1);
+    }
+    .xb-e1 {
+      left: 28%;
+      background: linear-gradient(180deg, #9cc9ff, var(--blue) 55%, #3b82f0);
+      box-shadow: 0 0 calc(var(--s) * .06) rgba(77,155,255,.7), 0 0 calc(var(--s) * .15) rgba(77,155,255,.28);
+    }
+    .xb-e2 {
+      right: 28%;
+      background: linear-gradient(180deg, #b4f08c, var(--green) 55%, #4fc21e);
+      box-shadow: 0 0 calc(var(--s) * .06) rgba(110,226,58,.7), 0 0 calc(var(--s) * .15) rgba(110,226,58,.28);
+    }
+
+    /* Blink Animation */
+    .xb-orb.blink .xb-eye {
+      transform: scaleY(.1);
+    }
+
+    /* Keyframes */
+    @keyframes xbFl {
+      0%, 100% { translate: 0 0; }
+      50% { translate: 0 calc(var(--s) * -.045); }
+    }
+    @keyframes xbSh {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(.82); opacity: .6; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- AI Orb Element -->
+  <div class="xb-ball" id="xb-ball">
+    <div class="xb-orb">
+      <i class="xb-orb-sh"></i>
+      <div class="xb-orb-b">
+        <div class="xb-orb-f">
+          <i class="xb-eye xb-e1"></i>
+          <i class="xb-eye xb-e2"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var ball = document.getElementById('xb-ball');
+      var orb = ball.querySelector('.xb-orb');
+      var body = orb.querySelector('.xb-orb-b');
+      var face = orb.querySelector('.xb-orb-f');
+      var calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+
+      var tx = 0, ty = 0, cx = 0, cy = 0, last = 0, nextIdle = 0;
+      var clamp = function (v) { return Math.max(-1, Math.min(1, v)); };
+
+      /* Natural Eye Blinking */
+      function blink() {
+        orb.classList.add('blink');
+        setTimeout(function () { orb.classList.remove('blink'); }, 110);
+        if (Math.random() < 0.18) {
+          setTimeout(function () {
+            orb.classList.add('blink');
+            setTimeout(function () { orb.classList.remove('blink'); }, 110);
+          }, 260);
+        }
+        setTimeout(blink, 2400 + Math.random() * 2800);
+      }
+      setTimeout(blink, 1500);
+
+      /* Mouse / Pointer Tracking */
+      addEventListener('pointermove', function (e) {
+        var r = orb.getBoundingClientRect();
+        if (!r.width) return;
+        tx = clamp((e.clientX - (r.left + r.width / 2)) / 420);
+        ty = clamp((e.clientY - (r.top + r.height / 2)) / 420);
+        last = performance.now();
+      }, { passive: true });
+
+      document.documentElement.addEventListener('mouseleave', function () {
+        tx = 0; ty = 0;
+      });
+
+      /* Gaze & 3D Tilt Loop */
+      (function frame(now) {
+        requestAnimationFrame(frame);
+        if (document.hidden || !orb.getClientRects().length) return;
+
+        // Idle wandering after 3.5s of no movement
+        if (now - last > 3500 && now > nextIdle) {
+          tx = (Math.random() - .5);
+          ty = (Math.random() - .5) * .6;
+          nextIdle = now + 1600 + Math.random() * 1800;
+        }
+
+        // Smooth easing towards target
+        cx += (tx - cx) * 0.10;
+        cy += (ty - cy) * 0.10;
+
+        face.style.transform = 'translate(' + (cx * 9) + '%,' + (cy * 7) + '%)';
+        if (!calm) {
+          body.style.transform = 'rotateY(' + (cx * 9) + 'deg) rotateX(' + (-cy * 8) + 'deg)';
+        }
+      })(performance.now());
+    })();
+  </script>
+</body>
+</html>
