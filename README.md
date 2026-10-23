@@ -4,7 +4,6 @@ An interactive gallery of animated orbs and other playful 3D elements, made for 
 
 ## What's on the site
 
-- **Nine interactive designs:** Plasma Core, Earth Orb, Jupiter Orb, Mars Orb, Saturn Orb, Poké Ball, Red Fan, AI Orb 1, and AI Orb 2.
 - **Live previews:** View each design in context and interact with it using pointer, hover, or touch.
 - **Preview modes:** See an orb in a desktop website, a mobile app, or on its own.
 - **Light and dark themes:** Switch themes for the site and preview the orb in either mode.
